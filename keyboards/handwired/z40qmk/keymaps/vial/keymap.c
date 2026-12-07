@@ -125,6 +125,7 @@ static uint8_t  bl_current_level = 0; // Текущая плавная ярко�
 static uint8_t  bl_saved_level = 18;  // Запомненная яркость (по умолчанию 3-й шаг)
 static bool     bl_is_sleeping = false;
 static bool     bl_init_done = false;
+static bool     bl_need_save = false; // Флаг необходимости сохранения в EEPROM
 
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     if (record->event.pressed) {
@@ -144,7 +145,7 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
                     bl_target_level = BL_MAX_LEVEL;
                 }
                 bl_saved_level = bl_target_level;
-                backlight_level(bl_target_level); // Сохраняем в EEPROM штатным методом
+                bl_need_save = true; // Помечаем, что нужно сохранить в конце анимации
                 return false;
 
             case QK_BACKLIGHT_DOWN:
@@ -154,7 +155,7 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
                     bl_target_level = 0;
                 }
                 bl_saved_level = bl_target_level;
-                backlight_level(bl_target_level); // Сохраняем в EEPROM штатным методом
+                bl_need_save = true;
                 return false;
 
             case QK_BACKLIGHT_TOGGLE:
@@ -164,7 +165,7 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
                 } else {
                     bl_target_level = (bl_saved_level > 0) ? bl_saved_level : BL_STEP_SIZE;
                 }
-                backlight_level(bl_target_level); // Сохраняем в EEPROM штатным методом
+                bl_need_save = true;
                 return false;
         }
     }
@@ -184,6 +185,7 @@ void matrix_scan_user(void) {
         bl_is_sleeping = true;
         bl_saved_level = bl_target_level;
         bl_target_level = 0;
+        bl_need_save = false; // Сон в память не сохраняем!
     }
 
     // Плавное движение текущей яркости к целевой
@@ -194,6 +196,14 @@ void matrix_scan_user(void) {
         } else {
             bl_current_level--;
         }
-        backlight_set(bl_current_level); // Плавно меняем ШИМ без износа памяти
+        
+        // Используем функцию уровня без записи в EEPROM для плавных шагов
+        backlight_level_noeeprom(bl_current_level);
+
+        // Когда анимация дошла до цели — один раз записываем в память EEPROM
+        if (bl_current_level == bl_target_level && bl_need_save) {
+            backlight_level(bl_target_level);
+            bl_need_save = false;
+        }
     }
 }
