@@ -110,103 +110,33 @@ bool led_update_user(led_t led_state) {
 }
 
 // ==========================================================
-// ПЛАВНАЯ ПОДСВЕТКА (5 ШАГОВ НА БАЗЕ 30 УРОВНЕЙ) + АВТОСОН
+// ПРОСТОЕ АВТОВЫКЛЮЧЕНИЕ ПОДСВЕТКИ ПО ТАЙМЕРУ (БЕЗ ПЛАВНОСТИ)
 // ==========================================================
 
-#define BL_MAX_LEVEL     30     // Максимум уровней из config.h
-#define BL_STEP_SIZE     6      // Шаг кнопки (30 / 6 = ровно 5 уровней яркости)
-#define BL_SLEEP_TIMEOUT 120000 // Время до сна в мс (120000 = 2 минуты)
-#define BL_FADE_SPEED    20     // Скорость плавности в мс
+#define BL_SLEEP_TIMEOUT 120000 // Время до выключения в мс (120000 = 2 минуты)
 
 static uint32_t bl_activity_timer = 0;
-static uint32_t bl_fade_timer = 0;
-static uint8_t  bl_target_level = 0;
-static uint8_t  bl_current_level = 0;
-static uint8_t  bl_saved_level = 18;
 static bool     bl_is_sleeping = false;
-static bool     bl_init_done = false;
-static bool     bl_need_save = false;
 
+// 1. Сброс таймера и включение подсветки при нажатии любой клавиши
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     if (record->event.pressed) {
-        bl_activity_timer = timer_read32();
+        bl_activity_timer = timer_read32(); // Обновляем время последней активности
 
+        // Если подсветка спала — просто включаем её обратно на сохраненный уровень
         if (bl_is_sleeping) {
             bl_is_sleeping = false;
-            bl_target_level = bl_saved_level;
-        }
-
-        switch (keycode) {
-            case QK_BACKLIGHT_UP:
-                if (bl_target_level + BL_STEP_SIZE <= BL_MAX_LEVEL) {
-                    bl_target_level += BL_STEP_SIZE;
-                } else {
-                    bl_target_level = BL_MAX_LEVEL;
-                }
-                bl_saved_level = bl_target_level;
-                bl_need_save = true;
-                return false;
-
-            case QK_BACKLIGHT_DOWN:
-                if (bl_target_level >= BL_STEP_SIZE) {
-                    bl_target_level -= BL_STEP_SIZE;
-                } else {
-                    bl_target_level = 0;
-                }
-                bl_saved_level = bl_target_level;
-                bl_need_save = true;
-                return false;
-
-            case QK_BACKLIGHT_TOGGLE:
-                if (bl_target_level > 0) {
-                    bl_saved_level = bl_target_level;
-                    bl_target_level = 0;
-                } else {
-                    bl_target_level = (bl_saved_level > 0) ? bl_saved_level : BL_STEP_SIZE;
-                }
-                bl_need_save = true;
-                return false;
+            backlight_enable();
         }
     }
-    return true;
+    return true; // Пропускаем все клавиши (включая + и -) в штатный обработчик QMK
 }
 
+// 2. Проверка таймера бездействия
 void matrix_scan_user(void) {
-    // 1. Синхронизация при старте без резкого сброса в 0
-    if (!bl_init_done) {
-        uint8_t eeprom_lvl = get_backlight_level();
-        bl_target_level = eeprom_lvl;
-        bl_current_level = eeprom_lvl; // Сразу приравниваем текущий уровень к целевому
-        if (eeprom_lvl > 0) {
-            bl_saved_level = eeprom_lvl;
-        }
-        bl_init_done = true;
-        return;
-    }
-
-    // 2. Проверка ухода в сон
-    if (!bl_is_sleeping && bl_target_level > 0 && timer_elapsed32(bl_activity_timer) > BL_SLEEP_TIMEOUT) {
+    // Если подсветка сейчас включена и прошло больше 2 минут — тушим её
+    if (!bl_is_sleeping && is_backlight_enabled() && timer_elapsed32(bl_activity_timer) > BL_SLEEP_TIMEOUT) {
         bl_is_sleeping = true;
-        bl_saved_level = bl_target_level;
-        bl_target_level = 0;
-        bl_need_save = false;
-    }
-
-    // 3. Плавная анимация
-    if (bl_current_level != bl_target_level && timer_elapsed32(bl_fade_timer) > BL_FADE_SPEED) {
-        bl_fade_timer = timer_read32();
-        if (bl_current_level < bl_target_level) {
-            bl_current_level++;
-        } else {
-            bl_current_level--;
-        }
-
-        // Если идет финальный шаг с сохранением — пишем в EEPROM, иначе меняем только ШИМ
-        if (bl_current_level == bl_target_level && bl_need_save) {
-            backlight_level(bl_target_level);
-            bl_need_save = false;
-        } else {
-            backlight_level_noeeprom(bl_current_level);
-        }
+        backlight_disable();
     }
 }
