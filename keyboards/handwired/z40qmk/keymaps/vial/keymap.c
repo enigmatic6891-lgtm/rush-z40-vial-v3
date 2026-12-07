@@ -116,22 +116,21 @@ bool led_update_user(led_t led_state) {
 #define BL_MAX_LEVEL     30     // Максимум уровней из config.h
 #define BL_STEP_SIZE     6      // Шаг кнопки (30 / 6 = ровно 5 уровней яркости)
 #define BL_SLEEP_TIMEOUT 120000 // Время до сна в мс (120000 = 2 минуты)
-#define BL_FADE_SPEED    20     // Скорость плавности в мс (меньше = быстрее)
+#define BL_FADE_SPEED    20     // Скорость плавности в мс
 
 static uint32_t bl_activity_timer = 0;
 static uint32_t bl_fade_timer = 0;
-static uint8_t  bl_target_level = 0;  // Целевая яркость (0, 6, 12, 18, 24, 30)
-static uint8_t  bl_current_level = 0; // Текущая плавная яркость
-static uint8_t  bl_saved_level = 18;  // Запомненная яркость (по умолчанию 3-й шаг)
+static uint8_t  bl_target_level = 0;
+static uint8_t  bl_current_level = 0;
+static uint8_t  bl_saved_level = 18;
 static bool     bl_is_sleeping = false;
 static bool     bl_init_done = false;
-static bool     bl_need_save = false; // Флаг необходимости сохранения в EEPROM
+static bool     bl_need_save = false;
 
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     if (record->event.pressed) {
-        bl_activity_timer = timer_read32(); // Сброс таймера сна при любом нажатии
+        bl_activity_timer = timer_read32();
 
-        // Если подсветка спала — будим её до целевого уровня
         if (bl_is_sleeping) {
             bl_is_sleeping = false;
             bl_target_level = bl_saved_level;
@@ -145,7 +144,7 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
                     bl_target_level = BL_MAX_LEVEL;
                 }
                 bl_saved_level = bl_target_level;
-                bl_need_save = true; // Помечаем, что нужно сохранить в конце анимации
+                bl_need_save = true;
                 return false;
 
             case QK_BACKLIGHT_DOWN:
@@ -173,22 +172,27 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
 }
 
 void matrix_scan_user(void) {
-    // При первом запуске считываем сохраненную яркость из памяти
+    // 1. Синхронизация при старте без резкого сброса в 0
     if (!bl_init_done) {
-        bl_target_level = get_backlight_level();
-        if (bl_target_level > 0) bl_saved_level = bl_target_level;
+        uint8_t eeprom_lvl = get_backlight_level();
+        bl_target_level = eeprom_lvl;
+        bl_current_level = eeprom_lvl; // Сразу приравниваем текущий уровень к целевому
+        if (eeprom_lvl > 0) {
+            bl_saved_level = eeprom_lvl;
+        }
         bl_init_done = true;
+        return;
     }
 
-    // Проверка ухода в сон по таймеру
+    // 2. Проверка ухода в сон
     if (!bl_is_sleeping && bl_target_level > 0 && timer_elapsed32(bl_activity_timer) > BL_SLEEP_TIMEOUT) {
         bl_is_sleeping = true;
         bl_saved_level = bl_target_level;
         bl_target_level = 0;
-        bl_need_save = false; // Сон в память не сохраняем!
+        bl_need_save = false;
     }
 
-    // Плавное движение текущей яркости к целевой
+    // 3. Плавная анимация
     if (bl_current_level != bl_target_level && timer_elapsed32(bl_fade_timer) > BL_FADE_SPEED) {
         bl_fade_timer = timer_read32();
         if (bl_current_level < bl_target_level) {
@@ -196,14 +200,13 @@ void matrix_scan_user(void) {
         } else {
             bl_current_level--;
         }
-        
-        // Используем функцию уровня без записи в EEPROM для плавных шагов
-        backlight_level_noeeprom(bl_current_level);
 
-        // Когда анимация дошла до цели — один раз записываем в память EEPROM
+        // Если идет финальный шаг с сохранением — пишем в EEPROM, иначе меняем только ШИМ
         if (bl_current_level == bl_target_level && bl_need_save) {
             backlight_level(bl_target_level);
             bl_need_save = false;
+        } else {
+            backlight_level_noeeprom(bl_current_level);
         }
     }
 }
