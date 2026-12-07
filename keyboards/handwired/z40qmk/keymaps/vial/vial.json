@@ -2,6 +2,7 @@
     "name": "z40qmk",
     "vendorId": "0x1234",
     "productId": "0x0001",
+    "lighting": "qmk_backlight",
     "matrix": {
         "rows": 6,
         "cols": 20
