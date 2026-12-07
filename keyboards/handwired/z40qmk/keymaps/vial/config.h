@@ -49,7 +49,7 @@
 // BOOTMAGIC: default (top-left key, row 0 col 0).
 
 #define BACKLIGHT_PIN 29
-#define BACKLIGHT_LEVELS 5
+#define BACKLIGHT_LEVELS 7
 //#define BACKLIGHT_BREATHING
 #define BOOTMAGIC_LITE_ROW 0
 #define BOOTMAGIC_LITE_COLUMN 0
